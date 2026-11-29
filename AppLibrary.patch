@@ -1,0 +1,74 @@
+diff --git a/shell/services/AppLibrary.qml b/shell/services/AppLibrary.qml
+index cbfe1000..5b90ec70 100644
+--- a/shell/services/AppLibrary.qml
++++ b/shell/services/AppLibrary.qml
+@@ -84,9 +84,15 @@ Item {
+ 
+   function iconSource(icon) {
+     var value = String(icon || "")
+-    if (value.length === 0) return Quickshell.iconPath("application-x-executable", true)
++    // An entry with no icon shows the stand-in, and one that gives its icon as
++    // a file path shows that file; omarchy-icons-recolor draws either in the
++    // theme's colors under a name of its own when the icon set has none.
++    if (value.length === 0) value = "application-x-executable"
+     if (value.indexOf("file://") === 0 || value.indexOf("image://") === 0) return value
+-    if (value.charAt(0) === "/") return Util.fileUrl(value)
++    if (value.charAt(0) === "/") {
++      var recolored = root.iconIndex["path-" + Qt.md5(value)]
++      return recolored ? Util.fileUrl(recolored) + "?theme=" + root.themeRevision : Util.fileUrl(value)
++    }
+     // Prefer the context-limited app/device index. An unconstrained themed
+     // lookup can resolve an app name such as "zoom" to an action icon instead.
+     var found = root.iconIndex[value]
+@@ -417,11 +423,51 @@ Item {
+       root.refreshDesktopEntries()
+       iconIndexDebounce.restart()
+       root.appsChanged()
++      root.recolorIfAppsChanged()
++    }
++  }
++
++  // An app the icon set has no drawing for gets its own icon recolored in the
++  // theme's colors (omarchy-icons-recolor). Theme switches recolor through
++  // omarchy-theme-set-icons; this covers an app installed or removed between
++  // them, once per change to the apps or their icons, a moment after a burst
++  // of changes settles.
++  property string recolorSignature: ""
++  property bool recolorQueued: false
++
++  function recolorIfAppsChanged() {
++    var apps = DesktopEntries.applications.values
++    var parts = []
++    for (var i = 0; i < apps.length; i++) parts.push(apps[i].id + "\t" + apps[i].icon)
++    var signature = parts.sort().join("\n")
++    if (signature === root.recolorSignature) return
++    root.recolorSignature = signature
++    recolorDebounce.restart()
++  }
++
++  Timer {
++    id: recolorDebounce
++    interval: 2000
++    onTriggered: {
++      if (recolor.running) root.recolorQueued = true
++      else recolor.running = true
++    }
++  }
++
++  Process {
++    id: recolor
++    command: [root.omarchyPath + "/bin/omarchy-icons-recolor"]
++    onExited: {
++      if (root.recolorQueued) {
++        root.recolorQueued = false
++        running = true
++      }
+     }
+   }
+ 
+   Component.onCompleted: {
+     desktopEntryScan.running = true
+     iconIndexScan.running = true
++    root.recolorIfAppsChanged()
+   }
+ }
