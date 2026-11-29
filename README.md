@@ -30,9 +30,9 @@ Nothing is drawn by hand, so it covers every app the launcher shows, including
 ones installed later:
 
 - an icon name: the file the shell finds for it, in any icon theme context;
-- an icon the app doesn't ship: the stand-in the shell shows for it, recolored;
 - an icon given as a file path (older web apps, AppImages): that file;
-- no icon at all: the stand-in.
+- an icon the app doesn't ship, or none at all: the stand-in the shell shows,
+  recolored, unless the set draws its own stand-in.
 
 Apps the launcher hides are left alone, and so is any icon the icon set draws.
 A set that draws nothing, like `original`, means every app keeps its own icon.
@@ -52,11 +52,11 @@ Proposed in [omacom/omarchy#20714](https://github.com/omacom/omarchy/pull/20714)
    the recolored icons go through the same rename, linking, cleanup and
    `icons.revision` as the set's own drawings, on every theme switch.
 3. `shell/services/AppLibrary.qml`: an entry that gives its icon as a file
-   path, or none at all, finds its recolored copy; and when the launcher's apps
-   change (an app installed or removed between theme switches), the shell runs
-   the command once things settle, so a new app is recolored as it appears.
+   path finds its recolored copy; and when the launcher's apps change (an app
+   installed or removed between theme switches), the shell runs the command
+   once things settle, so a new app is recolored as it appears.
 
-It applies to Omarchy's `quattro` branch at commit `49e0f2bb`, and Omarchy's
+It applies to Omarchy's `quattro` branch at commit `f02ca979`, and Omarchy's
 own CLI tests pass with it. It adds no packages: ImageMagick is already in
 Omarchy, and `rsvg-convert` is already used by `omarchy-icons-preview`.
 
@@ -67,7 +67,7 @@ Needs Omarchy 4 (icon sets arrived with it; Omarchy 3 has none to match).
 ```bash
 git clone https://github.com/nathankramm/omarchy-icons-recolor ~/Projects/omarchy-icons-recolor
 cd ~/Projects/omarchy-icons-recolor
-tests/test.sh                                   # in a throwaway home; expect 25 passed
+tests/test.sh                                   # in a throwaway home; expect 29 passed
 ln -sfn "$PWD/bin/omarchy-icons-recolor" ~/.local/bin/omarchy-icons-recolor
 omarchy-icons-recolor                           # recolor now
 ```
@@ -90,7 +90,8 @@ every icon the set didn't draw.
 `tests/test.sh` runs against the Omarchy at `$OMARCHY_PATH`
 (`/usr/share/omarchy` by default) in a temporary home, so it never touches
 your own icons. It covers each kind of icon above, hidden apps, backdrops,
-theme switches, installs and removals, and the patched
-`omarchy-theme-set-icons`.
+theme switches, installs and removals, CRLF desktop entries, icon names that
+try to leave the icons dir, theme modes, a run that waits on a theme switch,
+and the patched `omarchy-theme-set-icons`.
 
 MIT licensed.

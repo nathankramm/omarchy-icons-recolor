@@ -1,26 +1,19 @@
 diff --git a/shell/services/AppLibrary.qml b/shell/services/AppLibrary.qml
-index cbfe1000..5b90ec70 100644
+index 25e83825..5cc8309e 100644
 --- a/shell/services/AppLibrary.qml
 +++ b/shell/services/AppLibrary.qml
-@@ -84,9 +84,15 @@ Item {
- 
-   function iconSource(icon) {
-     var value = String(icon || "")
--    if (value.length === 0) return Quickshell.iconPath("application-x-executable", true)
-+    // An entry with no icon shows the stand-in, and one that gives its icon as
-+    // a file path shows that file; omarchy-icons-recolor draws either in the
-+    // theme's colors under a name of its own when the icon set has none.
-+    if (value.length === 0) value = "application-x-executable"
-     if (value.indexOf("file://") === 0 || value.indexOf("image://") === 0) return value
--    if (value.charAt(0) === "/") return Util.fileUrl(value)
-+    if (value.charAt(0) === "/") {
-+      var recolored = root.iconIndex["path-" + Qt.md5(value)]
-+      return recolored ? Util.fileUrl(recolored) + "?theme=" + root.themeRevision : Util.fileUrl(value)
-+    }
-     // Prefer the context-limited app/device index. An unconstrained themed
-     // lookup can resolve an app name such as "zoom" to an action icon instead.
-     var found = root.iconIndex[value]
-@@ -417,11 +423,51 @@ Item {
+@@ -92,7 +92,9 @@ Item {
+       var value = String(name || "")
+       if (value.length === 0) return ""
+       if (value.indexOf("file://") === 0 || value.indexOf("image://") === 0) return value
+-      if (value.charAt(0) === "/") return Util.fileUrl(value)
++      // omarchy-icons-recolor draws an icon given as a file path in the theme's
++      // colors under a name of its own when the icon set has none.
++      if (value.charAt(0) === "/") return indexedUrl("path-" + Qt.md5(value)) || Util.fileUrl(value)
+       // Prefer the context-limited app/device index. An unconstrained themed
+       // lookup can resolve an app name such as "zoom" to an action icon instead.
+       var found = indexedUrl(value)
+@@ -432,11 +434,51 @@ Item {
        root.refreshDesktopEntries()
        iconIndexDebounce.restart()
        root.appsChanged()

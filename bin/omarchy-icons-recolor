@@ -11,10 +11,10 @@
 #
 # Each pixel's brightness picks its color from a ramp of three icon roles: the
 # contrast color for the darkest (the shadow in a dark theme, the foreground in
-# a light one), the main color for the middle, the paper for the lightest. A logo with nothing light in it (a black glyph) is read the other
-# way round, so it doesn't vanish into a dark theme's background, and a light
-# one is in a light theme. The recolored icon is fitted to the size the set
-# draws at.
+# a light one), the main color for the middle, the paper for the lightest. A
+# logo with nothing light in it (a black glyph) is read the other way round, so
+# it doesn't vanish into a dark theme's background, and a light one is in a
+# light theme. The recolored icon is fitted to the size the set draws at.
 #
 # With an out dir, as omarchy-theme-set-icons calls it, <icon name>.svg goes
 # there for every icon a visible launcher entry names that the set doesn't
@@ -28,6 +28,16 @@ LINKS="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
 APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 
 shopt -s nullglob
+
+# On its own (after a theme switch, or when the launcher's apps change), take
+# the lock omarchy-theme-set-icons holds before reading the set and the colors,
+# so a switch that lands while this waits is the one it recolors for. With an
+# out dir, the caller already holds it.
+if [[ -z ${1:-} ]]; then
+  mkdir -p "$CURRENT" "$ICONS" "$LINKS"
+  exec 7>"$CURRENT/.icons.lock"
+  flock 7
+fi
 
 SET=$(omarchy-icons-current --id 2>/dev/null)
 BUILT_IN_SET="$OMARCHY_PATH/icons/$SET"
@@ -46,14 +56,11 @@ done < <({
   omarchy-theme-color --file "$THEME/colors.toml" --all
   omarchy-theme-color --file "$THEME/colors.toml" --raw | sed 's/^/raw_/'
 } | omarchy-theme-icon-palette)
-role[background]=$(omarchy-theme-color --file "$THEME/colors.toml" background 2>/dev/null)
 [[ -n ${role[icon_main]:-} && -n ${role[icon_paper]:-} && -n ${role[icon_contrast]:-} ]] || exit 0
 
-luma() {
-  local hex=${1#\#}
-  echo $(( (299 * 16#${hex:0:2} + 587 * 16#${hex:2:2} + 114 * 16#${hex:4:2}) / 255 ))
-}
-(( $(luma "${role[background]:-#000000}") < 500 )) && dark_theme=1 || dark_theme=0
+# Light or dark as every theme consumer reads it: the theme's `mode`, a
+# light.mode file, or its background.
+[[ $(omarchy-theme-color --file "$THEME/colors.toml" mode 2>/dev/null) == light ]] && dark_theme=0 || dark_theme=1
 
 # The launcher's apps, as the shell lists them: the first entry of a desktop
 # id wins, and what it hides (NoDisplay, Hidden, another desktop's entry, or
@@ -77,6 +84,7 @@ visible_icons() {
       [[ -n ${hides[$id]:-} ]] && continue
       awk -v desktops="$desktops" '
         BEGIN { n = split(desktops, d, ":"); for (i = 1; i <= n; i++) if (d[i] != "") on[d[i]] = 1 }
+        { sub(/\r$/, "") }
         function shown(list,   m, e, i) { m = split(list, e, ";"); for (i = 1; i <= m; i++) if (e[i] in on) return 1; return 0 }
         /^\[/ { main = ($0 == "[Desktop Entry]"); next }
         !main { next }
@@ -95,7 +103,7 @@ visible_icons() {
 # largest PNG ahead of the rest, then /usr/share/pixmaps. The set's own
 # drawings, linked in among the user's icons, are left out.
 STAND_IN=application-x-executable
-RECOLOR_VERSION=3
+RECOLOR_VERSION=4
 declare -A icon_file=()
 icon_bases=()
 index_icons() {
@@ -134,7 +142,7 @@ recolor() {
   local name=$1 src=$2 out=$3 work flip light dark stamp
   # The same icon in the same colors comes out the same: reuse the last one.
   stamp=$(printf '%s|' "$RECOLOR_VERSION" "$src" "$(stat -Lc '%s %Y' "$src" 2>/dev/null)" \
-    "${role[icon_contrast]}" "${role[icon_main]}" "${role[icon_paper]}" | md5sum | cut -c1-16)
+    "${role[icon_contrast]}" "${role[icon_main]}" "${role[icon_paper]}" "$dark_theme" | md5sum | cut -c1-16)
   if grep -qs "stamp $stamp -->" "$ICONS/$name.svg"; then
     cp "$ICONS/$name.svg" "$out/$name.svg"
     return 0
@@ -218,6 +226,10 @@ plan() {
     elif [[ $value == /* ]]; then
       key="path-$(printf '%s' "$value" | md5sum | cut -c1-32)"
       [[ -f $value ]] && src=$value || src=""
+    elif [[ $value == */* ]]; then
+      # Neither a file path nor an icon name (no file is named with a slash):
+      # the shell shows the stand-in, and nothing is written under this name.
+      key=$STAND_IN src=""
     else
       key=$value src=${icon_file[$value]:-}
     fi
@@ -249,7 +261,14 @@ plan() {
     key=${missing[i]} value=${missing[i + 1]}
     src=""
     [[ -n $value && $value != */* ]] && src=${any[$value]:-}
-    todo[$key]=${src:-$stand}
+    if [[ -n $src ]]; then
+      todo[$key]=$src
+    elif draws "$STAND_IN"; then
+      # The shell falls back to the stand-in, and the set draws that one.
+      unset 'todo[$key]'
+    else
+      todo[$key]=$stand
+    fi
   done
 }
 
@@ -277,12 +296,8 @@ if [[ -n ${1:-} ]]; then
   exit 0
 fi
 
-# On its own (after a theme switch, or when the launcher's apps change): under
-# the same lock as omarchy-theme-set-icons, into the same dir, linked the same
-# way, and the shell told through icons.revision only when something changed.
-mkdir -p "$CURRENT" "$ICONS" "$LINKS"
-exec 7>"$CURRENT/.icons.lock"
-flock 7
+# On its own: into the same dir as the set's drawings, linked the same way, and
+# the shell told through icons.revision only when something changed.
 out=$(mktemp -d "$CURRENT/.recolor.XXXXXX")
 trap 'rm -rf "$out"' EXIT
 recolor_all "$out"

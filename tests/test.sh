@@ -89,13 +89,19 @@ ok "a black logo is read light on a dark theme" '(( $(dominant "$I/inky.svg") > 
 key="path-$(printf '%s' "$A/old-webapp.png" | md5sum | cut -c1-32)"
 ok "an icon given as a file path is recolored under path-<md5 of the path>" \
   '[[ -f $I/$key.svg && -L $L/$key.svg ]] && grep -q "recolored from $A/old-webapp.png" "$I/$key.svg"'
-ok "an entry with no icon: the stand-in is recolored under its own name" \
-  'grep -q "recolored from $T/sys/icons/Adwaita/48x48/mimetypes/application-x-executable.png" "$I/application-x-executable.svg"'
-ok "a name no icon theme has: the stand-in, under that name (never a copy in a hidden folder)" \
-  'grep -q "recolored from $T/sys/icons/Adwaita/48x48/mimetypes/application-x-executable.png" "$I/no-such-icon.svg"'
+if compgen -G "$OMARCHY_PATH/icons/$(omarchy-icons-current --id)/application-x-executable.svg*" >/dev/null; then
+  ok "an entry with no icon gets the stand-in the set draws" \
+    '[[ -f $I/application-x-executable.svg ]] && ! grep -q omarchy-icons-recolor "$I/application-x-executable.svg"'
+  ok "so does a name no icon theme has: nothing is written under it (nor copied from a hidden folder)" '[[ ! -e $I/no-such-icon.svg ]]'
+else
+  ok "an entry with no icon: the stand-in is recolored under its own name" \
+    'grep -q "recolored from $T/sys/icons/Adwaita/48x48/mimetypes/application-x-executable.png" "$I/application-x-executable.svg"'
+  ok "a name no icon theme has: the stand-in, under that name (never a copy in a hidden folder)" \
+    'grep -q "recolored from $T/sys/icons/Adwaita/48x48/mimetypes/application-x-executable.png" "$I/no-such-icon.svg"'
+fi
 ok "a name found only outside the app contexts is recolored from there" \
   'grep -q "recolored from $T/sys/icons/Adwaita/scalable/places/folder-music.svg" "$I/folder-music.svg"'
-ok "the shell change for file paths and no icon applies to this Omarchy" \
+ok "the shell change applies to this Omarchy" \
   'patch --dry-run -s -d "$OMARCHY_PATH" -p1 <"$ROOT/AppLibrary.patch" >/dev/null'
 ok "a plain square backdrop goes, as the set draws logos without one" \
   '(( $(alpha_at "$I/plainsq.svg" 75,75) == 0 && $(alpha_at "$I/plainsq.svg" 256,250) > 200 ))'
@@ -123,6 +129,35 @@ omarchy-theme-set-icons >/dev/null 2>&1
 omarchy-icons-recolor
 ok "a theme switch recolors in the new theme's colors" '[[ -f $I/mail.svg && $(digest "$I/mail.svg") != "$before" ]]'
 ok "a black logo stays dark on a light theme" '(( $(dominant "$I/inky.svg") < 120 ))'
+
+echo "Edge cases:"
+# An entry saved with CRLF line endings, and one whose icon "name" climbs out of
+# the icons dir.
+printf '[Desktop Entry]\r\nName=Crlf\r\nExec=crlf\r\nType=Application\r\nIcon=crlf\r\n' >"$A/Crlf.desktop"
+magick -size 128x128 xc:none -fill '#00897b' -draw 'circle 64,64 64,8' "$W/crlf.png"
+escape="recolor-escape-$$"
+entry "$A" Escape "../../../../../../../../../../tmp/$escape"
+omarchy-icons-recolor
+ok "an entry saved with CRLF line endings is still read" '[[ -f $I/crlf.svg ]]'
+ok "an icon name with a slash writes nothing outside the icons dir" \
+  '[[ ! -e /tmp/$escape.svg ]] && [[ -z $(find "$T" -name "$escape.svg") ]]'
+rm -f "$A/Crlf.desktop" "$A/Escape.desktop" "/tmp/$escape.svg"
+# A dark theme whose background is written another way than #rrggbb.
+sed 's/^background = .*/background = "rgb(26,27,38)"/' "$OMARCHY_PATH/themes/tokyo-night/colors.toml" >"$C/theme/colors.toml"
+omarchy-icons-recolor
+ok "a dark theme is read as dark whatever form its background takes" '(( $(dominant "$I/inky.svg") > 60 ))'
+# A run that has to wait for a theme switch recolors for the theme it lands on.
+cp "$OMARCHY_PATH/themes/tokyo-night/colors.toml" "$C/theme/"
+omarchy-icons-recolor
+(exec 9>"$C/.icons.lock"; flock 9; sleep 3) &
+holder=$!
+sleep 0.5
+omarchy-icons-recolor &
+runner=$!
+sleep 0.5
+cp "$OMARCHY_PATH/themes/catppuccin-latte/colors.toml" "$C/theme/"
+wait "$holder" "$runner"
+ok "a run waiting on a theme switch recolors in the colors the switch left" '(( $(dominant "$I/inky.svg") < 120 ))'
 
 echo "Inside omarchy-theme-set-icons (the change proposed to Omarchy):"
 mkdir -p "$T/patched"
