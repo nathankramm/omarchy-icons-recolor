@@ -45,8 +45,6 @@ other.
 
 Proposed in [omacom/omarchy#20714](https://github.com/omacom/omarchy/pull/20714).
 
-Proposed in [omacom/omarchy#20714](https://github.com/omacom/omarchy/pull/20714).
-
 `omarchy.patch` adds it to Omarchy itself, in three places:
 
 1. `bin/omarchy-icons-recolor`, the command.
