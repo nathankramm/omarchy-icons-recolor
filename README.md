@@ -56,7 +56,7 @@ Proposed in [omacom/omarchy#20714](https://github.com/omacom/omarchy/pull/20714)
    installed or removed between theme switches), the shell runs the command
    once things settle, so a new app is recolored as it appears.
 
-It applies to Omarchy's `quattro` branch at commit `f02ca979`, and Omarchy's
+It applies to Omarchy's `quattro` branch at commit `fa3c8332`, and Omarchy's
 own CLI tests pass with it. It adds no packages: ImageMagick is already in
 Omarchy, and `rsvg-convert` is already used by `omarchy-icons-preview`.
 
@@ -67,7 +67,7 @@ Needs Omarchy 4 (icon sets arrived with it; Omarchy 3 has none to match).
 ```bash
 git clone https://github.com/nathankramm/omarchy-icons-recolor ~/Projects/omarchy-icons-recolor
 cd ~/Projects/omarchy-icons-recolor
-tests/test.sh                                   # in a throwaway home; expect 29 passed
+tests/test.sh                                   # in a throwaway home; expect 31 passed
 ln -sfn "$PWD/bin/omarchy-icons-recolor" ~/.local/bin/omarchy-icons-recolor
 omarchy-icons-recolor                           # recolor now
 ```
@@ -91,7 +91,8 @@ every icon the set didn't draw.
 (`/usr/share/omarchy` by default) in a temporary home, so it never touches
 your own icons. It covers each kind of icon above, hidden apps, backdrops,
 theme switches, installs and removals, CRLF desktop entries, icon names that
-try to leave the icons dir, theme modes, a run that waits on a theme switch,
-and the patched `omarchy-theme-set-icons`.
+try to leave the icons dir, names with `--`, theme modes, a run that waits on
+a theme switch, picking the same drawing the shell shows when several themes
+have one, and the patched `omarchy-theme-set-icons`.
 
 MIT licensed.

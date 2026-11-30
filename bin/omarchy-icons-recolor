@@ -106,6 +106,13 @@ STAND_IN=application-x-executable
 RECOLOR_VERSION=4
 declare -A icon_file=()
 icon_bases=()
+# An XML comment can't hold "--".
+comment_text() {
+  local text=$1
+  while [[ $text == *--* ]]; do text=${text//--/-}; done
+  printf '%s' "$text"
+}
+
 index_icons() {
   local -a bases=("$HOME/.icons" "${XDG_DATA_HOME:-$HOME/.local/share}/icons")
   local base name path
@@ -118,20 +125,32 @@ index_icons() {
     icon_file[$name]=$path
   done < <({
     for base in "${bases[@]}"; do
-      [[ -d $base ]] && find "$base" \( -path '*/apps/*' -o -path '*/devices/*' \) \
-        \( -name '*.svg' -o -name '*.png' \) ! -lname "$ICONS/*" 2>/dev/null
+      [[ -d $base ]] && find "$base" \( \( -path '*/apps/*' -o -path '*/devices/*' \) \( -name '*.svg' -o -name '*.png' \) \
+        -o \( -path '*/mimetypes/*' -name 'application-x-executable.png' \) \) ! -lname "$ICONS/*" 2>/dev/null
       echo
     done
     find /usr/share/pixmaps -maxdepth 1 \( -name '*.svg' -o -name '*.png' \) 2>/dev/null
   } | awk '
+    # The shell icon index ranking (AppLibrary.iconIndexScanCommand), so the
+    # drawing recolored is the one the shell would show: SVG over PNG, earlier
+    # dirs first, Adwaita, AdwaitaLegacy and hicolor over other themes within
+    # a dir, then the largest PNG.
     !length { dir++; next }
     {
       name = $0; sub(/^.*\//, "", name); sub(/\.[^.]+$/, "", name)
+      if (!length(name)) next
       png = !/\.svg$/
+      tier = ($0 ~ /\/(Adwaita|AdwaitaLegacy|hicolor)\//) ? 0 : ($0 ~ /\/HighContrast\//) ? 2 : 1
       size = png && match($0, /\/[0-9]+x[0-9]+[@\/]/) ? substr($0, RSTART + 1) + 0 : 0
-      if (!(name in best) || (best_png[name] && !png) ||
-          (best_png[name] && png && best_dir[name] == dir && size > best_size[name])) {
-        best[name] = $0; best_png[name] = png; best_dir[name] = dir; best_size[name] = size
+      if (!(name in best)) {
+        best[name] = $0; best_png[name] = png; best_dir[name] = dir; best_tier[name] = tier; best_size[name] = size
+      } else if (!png) {
+        if (best_png[name] || (dir == best_dir[name] && tier < best_tier[name])) {
+          best[name] = $0; best_png[name] = 0; best_dir[name] = dir; best_tier[name] = tier; best_size[name] = 0
+        }
+      } else if (best_png[name] && (dir < best_dir[name] || (dir == best_dir[name] &&
+                 (tier < best_tier[name] || (tier == best_tier[name] && size > best_size[name]))))) {
+        best[name] = $0; best_dir[name] = dir; best_tier[name] = tier; best_size[name] = size
       }
     }
     END { for (name in best) print name "\t" best[name] }
@@ -200,7 +219,8 @@ recolor() {
     +swap -compose copy-opacity -composite -strip "PNG32:$work/recolored.png" 2>/dev/null || { rm -rf "$work"; return 0; }
   {
     printf '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="512" height="512" viewBox="0 0 512 512">\n'
-    printf '  <!-- omarchy-icons-recolor: %s, recolored from %s | stamp %s -->\n' "$name" "${src//--/-}" "$stamp"
+    printf '  <!-- omarchy-icons-recolor: %s, recolored from %s | stamp %s -->\n' \
+      "$(comment_text "$name")" "$(comment_text "$src")" "$stamp"
     printf '  <image width="512" height="512" xlink:href="data:image/png;base64,'
     base64 -w 0 "$work/recolored.png"
     printf '"/>\n</svg>\n'

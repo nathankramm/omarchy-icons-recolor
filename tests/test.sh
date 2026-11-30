@@ -60,6 +60,14 @@ magick -size 48x48 xc:none -fill '#455a64' -draw 'roundrectangle 6,10 42,38 4,4'
 printf '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M1 3h5l2 2h7v9H1z" fill="#c62828"/></svg>' >"$T/sys/icons/Adwaita/scalable/places/folder-music.svg"
 entry "$S" music folder-music
 # A hidden folder in an icon dir is no icon theme: nothing in it is ever used.
+# The same icon in an unrelated theme, bigger, and in hicolor: the shell shows
+# hicolor's. And an icon whose name has "--" in it.
+mkdir -p "$T/sys/icons/Decoy/512x512/apps" "$T/sys/icons/hicolor/256x256/apps"
+magick -size 512x512 xc:'#c62828' "$T/sys/icons/Decoy/512x512/apps/ranked.png"
+magick -size 256x256 xc:none -fill '#2e7d32' -draw 'circle 128,128 128,16' "$T/sys/icons/hicolor/256x256/apps/ranked.png"
+entry "$A" Ranked ranked
+cp "$T/sys/icons/hicolor/scalable/apps/tool.svg" "$T/sys/icons/hicolor/scalable/apps/dash--app.svg"
+entry "$A" Dash dash--app
 mkdir -p "$T/.local/share/icons/.stash"
 magick -size 64x64 xc:'#ff00ff' "$T/.local/share/icons/.stash/no-such-icon.png"
 
@@ -101,6 +109,10 @@ else
 fi
 ok "a name found only outside the app contexts is recolored from there" \
   'grep -q "recolored from $T/sys/icons/Adwaita/scalable/places/folder-music.svg" "$I/folder-music.svg"'
+ok "the drawing recolored is the one the shell shows: hicolor's, not a bigger one in another theme" \
+  'grep -q "recolored from $T/sys/icons/hicolor/256x256/apps/ranked.png" "$I/ranked.svg"'
+ok "an icon named with \"--\" still makes a well-formed SVG" \
+  'python3 -c "import sys, xml.dom.minidom; xml.dom.minidom.parse(sys.argv[1])" "$I/dash--app.svg"'
 ok "the shell change applies to this Omarchy" \
   'patch --dry-run -s -d "$OMARCHY_PATH" -p1 <"$ROOT/AppLibrary.patch" >/dev/null'
 ok "a plain square backdrop goes, as the set draws logos without one" \
