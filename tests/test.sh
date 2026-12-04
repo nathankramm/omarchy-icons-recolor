@@ -135,6 +135,15 @@ ok "a newly installed app is recolored on the next run" '[[ -f $I/fresh.svg && -
 rm "$A/Fresh.desktop"
 omarchy-icons-recolor
 ok "an app that's gone takes its recolored icon and link with it" '[[ ! -e $I/fresh.svg && ! -e $L/fresh.svg && -f $I/mail.svg ]]'
+# The web app reinstalled with a new image under the same name, then put back.
+rev=$(cat "$C/icons.revision")
+cp "$W/mail.png" "$T/mail.orig.png"
+magick -size 256x256 xc:none -fill '#43a047' -draw 'rectangle 40,40 216,216' "$W/mail.png"
+omarchy-icons-recolor
+ok "an app reinstalled with a new image is recolored from it, and the shell told" \
+  '[[ $(digest "$I/mail.svg") != "$before" && $(cat "$C/icons.revision") != "$rev" ]]'
+cp "$T/mail.orig.png" "$W/mail.png"
+omarchy-icons-recolor
 
 cp "$OMARCHY_PATH/themes/catppuccin-latte/colors.toml" "$C/theme/"
 omarchy-theme-set-icons >/dev/null 2>&1

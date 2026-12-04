@@ -1,5 +1,5 @@
 diff --git a/shell/services/AppLibrary.qml b/shell/services/AppLibrary.qml
-index 25e83825..5cc8309e 100644
+index 64723b6dd..5ceb277cf 100644
 --- a/shell/services/AppLibrary.qml
 +++ b/shell/services/AppLibrary.qml
 @@ -92,7 +92,9 @@ Item {
@@ -13,29 +13,23 @@ index 25e83825..5cc8309e 100644
        // Prefer the context-limited app/device index. An unconstrained themed
        // lookup can resolve an app name such as "zoom" to an action icon instead.
        var found = indexedUrl(value)
-@@ -432,11 +434,51 @@ Item {
+@@ -442,11 +444,45 @@ Item {
        root.refreshDesktopEntries()
        iconIndexDebounce.restart()
        root.appsChanged()
-+      root.recolorIfAppsChanged()
++      root.recolorSoon()
 +    }
 +  }
 +
 +  // An app the icon set has no drawing for gets its own icon recolored in the
 +  // theme's colors (omarchy-icons-recolor). Theme switches recolor through
-+  // omarchy-theme-set-icons; this covers an app installed or removed between
-+  // them, once per change to the apps or their icons, a moment after a burst
-+  // of changes settles.
-+  property string recolorSignature: ""
++  // omarchy-theme-set-icons; this covers an app installed, removed or
++  // reinstalled with a new image between them, a moment after a burst of
++  // changes settles. The command redraws only icons whose image or colors
++  // changed, and tells the shell through icons.revision only when one did.
 +  property bool recolorQueued: false
 +
-+  function recolorIfAppsChanged() {
-+    var apps = DesktopEntries.applications.values
-+    var parts = []
-+    for (var i = 0; i < apps.length; i++) parts.push(apps[i].id + "\t" + apps[i].icon)
-+    var signature = parts.sort().join("\n")
-+    if (signature === root.recolorSignature) return
-+    root.recolorSignature = signature
++  function recolorSoon() {
 +    recolorDebounce.restart()
 +  }
 +
@@ -62,6 +56,6 @@ index 25e83825..5cc8309e 100644
    Component.onCompleted: {
      desktopEntryScan.running = true
      iconIndexScan.running = true
-+    root.recolorIfAppsChanged()
++    root.recolorSoon()
    }
  }

@@ -1,6 +1,6 @@
 diff --git a/bin/omarchy-icons-recolor b/bin/omarchy-icons-recolor
 new file mode 100755
-index 00000000..f697c38f
+index 000000000..f697c38f4
 --- /dev/null
 +++ b/bin/omarchy-icons-recolor
 @@ -0,0 +1,353 @@
@@ -358,10 +358,10 @@ index 00000000..f697c38f
 +(( links_changed )) && links_rev=$rev
 +printf '%s\t%s\n' "$rev" "$links_rev" >"$CURRENT/icons.revision"
 diff --git a/bin/omarchy-theme-set-icons b/bin/omarchy-theme-set-icons
-index 365322dc..c4d852f0 100755
+index c4f6aee28..80e43bc63 100755
 --- a/bin/omarchy-theme-set-icons
 +++ b/bin/omarchy-theme-set-icons
-@@ -86,6 +86,10 @@ static_svgs=("$scratch/set"/*.svg)
+@@ -87,6 +87,10 @@ static_svgs=("$scratch/set"/*.svg)
  run_batched mv -t "$scratch/out" -- "${static_svgs[@]}" || exit 1
  omarchy-theme-set-templates --icons "$THEME" "$scratch/out" "$scratch/set"
  
@@ -373,7 +373,7 @@ index 365322dc..c4d852f0 100755
  declare -A drawn=()
  rendered_svgs=("$scratch/out"/*.svg)
 diff --git a/shell/services/AppLibrary.qml b/shell/services/AppLibrary.qml
-index 25e83825..5cc8309e 100644
+index 64723b6dd..5ceb277cf 100644
 --- a/shell/services/AppLibrary.qml
 +++ b/shell/services/AppLibrary.qml
 @@ -92,7 +92,9 @@ Item {
@@ -387,29 +387,23 @@ index 25e83825..5cc8309e 100644
        // Prefer the context-limited app/device index. An unconstrained themed
        // lookup can resolve an app name such as "zoom" to an action icon instead.
        var found = indexedUrl(value)
-@@ -432,11 +434,51 @@ Item {
+@@ -442,11 +444,45 @@ Item {
        root.refreshDesktopEntries()
        iconIndexDebounce.restart()
        root.appsChanged()
-+      root.recolorIfAppsChanged()
++      root.recolorSoon()
 +    }
 +  }
 +
 +  // An app the icon set has no drawing for gets its own icon recolored in the
 +  // theme's colors (omarchy-icons-recolor). Theme switches recolor through
-+  // omarchy-theme-set-icons; this covers an app installed or removed between
-+  // them, once per change to the apps or their icons, a moment after a burst
-+  // of changes settles.
-+  property string recolorSignature: ""
++  // omarchy-theme-set-icons; this covers an app installed, removed or
++  // reinstalled with a new image between them, a moment after a burst of
++  // changes settles. The command redraws only icons whose image or colors
++  // changed, and tells the shell through icons.revision only when one did.
 +  property bool recolorQueued: false
 +
-+  function recolorIfAppsChanged() {
-+    var apps = DesktopEntries.applications.values
-+    var parts = []
-+    for (var i = 0; i < apps.length; i++) parts.push(apps[i].id + "\t" + apps[i].icon)
-+    var signature = parts.sort().join("\n")
-+    if (signature === root.recolorSignature) return
-+    root.recolorSignature = signature
++  function recolorSoon() {
 +    recolorDebounce.restart()
 +  }
 +
@@ -436,6 +430,6 @@ index 25e83825..5cc8309e 100644
    Component.onCompleted: {
      desktopEntryScan.running = true
      iconIndexScan.running = true
-+    root.recolorIfAppsChanged()
++    root.recolorSoon()
    }
  }

@@ -56,7 +56,7 @@ Proposed in [omacom/omarchy#20714](https://github.com/omacom/omarchy/pull/20714)
    installed or removed between theme switches), the shell runs the command
    once things settle, so a new app is recolored as it appears.
 
-It applies to Omarchy's `quattro` branch at commit `fa3c8332`, and Omarchy's
+It applies to Omarchy's `quattro` branch at commit `c82aef5e`, and Omarchy's
 own CLI tests pass with it. It adds no packages: ImageMagick is already in
 Omarchy, and `rsvg-convert` is already used by `omarchy-icons-preview`.
 
@@ -67,7 +67,7 @@ Needs Omarchy 4 (icon sets arrived with it; Omarchy 3 has none to match).
 ```bash
 git clone https://github.com/nathankramm/omarchy-icons-recolor ~/Projects/omarchy-icons-recolor
 cd ~/Projects/omarchy-icons-recolor
-tests/test.sh                                   # in a throwaway home; expect 31 passed
+tests/test.sh                                   # in a throwaway home; expect 32 passed
 ln -sfn "$PWD/bin/omarchy-icons-recolor" ~/.local/bin/omarchy-icons-recolor
 omarchy-icons-recolor                           # recolor now
 ```
