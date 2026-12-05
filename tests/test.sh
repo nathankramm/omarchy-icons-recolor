@@ -21,14 +21,6 @@ cp "$OMARCHY_PATH/themes/tokyo-night/colors.toml" "$C/theme/"
 pass=0 fail=0
 ok() { if eval "$2"; then echo "  ok   $1"; pass=$((pass + 1)); else echo "  FAIL $1"; fail=$((fail + 1)); fi; }
 entry() { printf '[Desktop Entry]\nName=%s\nExec=%s\nType=Application\nIcon=%s\n%s' "$2" "$2" "$3" "${4:-}" >"$1/$2.desktop"; }
-# mean lightness (0-255) of the drawn icon's opaque pixels
-dominant() {
-  rsvg-convert -w 64 -h 64 "$1" -o "$T/d.png" || return 1
-  local lit cover
-  lit=$(magick "$T/d.png" -background black -alpha remove -colorspace gray -format '%[fx:mean]' info:)
-  cover=$(magick "$T/d.png" -alpha extract -format '%[fx:mean]' info:)
-  awk -v l="$lit" -v c="$cover" 'BEGIN { print int(255 * l / c) }'
-}
 digest() { sha1sum <"$1" | cut -c1-12; }
 
 # A web app's saved icon (red disc with a white center), a packaged app's SVG
@@ -83,6 +75,35 @@ magick -size 180x180 xc:'#18bcf2' -fill '#f2f4f9' -draw 'polygon 90,40 140,80 14
   -fill '#18bcf2' -draw 'rectangle 86,90 94,140' -type TrueColor "PNG24:$W/house.png"
 entry "$A" House house
 alpha_at() { rsvg-convert -w 512 -h 512 "$1" -o "$T/a.png" && magick "$T/a.png" -format "%[fx:int(255*p{$2}.a)]" info:; }
+# whether the drawn icon at x,y is opaque and within $4 (RGB distance) of color $3
+near() {
+  local c
+  rsvg-convert -w 512 -h 512 "$1" -o "$T/c.png" || return 1
+  c=$(magick "$T/c.png" -format "%[fx:int(255*p{$2}.r+0.5)] %[fx:int(255*p{$2}.g+0.5)] %[fx:int(255*p{$2}.b+0.5)] %[fx:int(255*p{$2}.a+0.5)]" info:)
+  awk -v c="$c" -v h="$3" -v t="$4" 'function x(s, i) { return index("0123456789abcdef", tolower(substr(s, i, 1))) - 1 }
+    BEGIN { split(c, v, " "); d = sqrt((v[1] - 16 * x(h, 2) - x(h, 3)) ^ 2 + (v[2] - 16 * x(h, 4) - x(h, 5)) ^ 2 + (v[3] - 16 * x(h, 6) - x(h, 7)) ^ 2)
+      exit !(v[4] > 200 && d <= t) }'
+}
+# a role of the icon palette, as omarchy-icons-recolor reads it, for a colors.toml
+palette() {
+  { omarchy-theme-color --file "$1" --all; omarchy-theme-color --file "$1" --raw | sed 's/^/raw_/'; } |
+    omarchy-theme-icon-palette | awk -F'\t' -v k="$2" '$1 == k { print $2 }'
+}
+tokyo=$OMARCHY_PATH/themes/tokyo-night/colors.toml latte=$OMARCHY_PATH/themes/catppuccin-latte/colors.toml
+# The set's ways of drawing a logo's parts: a page with dark lines on a tile
+# (two details inside the body), a shape whose lighter part runs along its
+# outline, and an engraving (all texture).
+magick -size 256x256 xc:none -fill '#2e7d32' -draw 'roundrectangle 8,8 248,248 40,40' -fill '#f5ecd7' \
+  -draw 'rectangle 64,48 192,208' -fill '#111111' -draw 'rectangle 84,80 172,96' -draw 'rectangle 84,120 172,136' "$W/doc.png"
+entry "$A" Doc doc
+magick -size 256x256 xc:none -fill '#d32f2f' -draw 'circle 128,128 128,16' -fill black -draw 'circle 100,110 100,100' \
+  -draw 'circle 156,110 156,100' "$W/critter.png"
+entry "$A" Critter critter
+magick -size 96x96 xc: -seed 7 +noise Random -colorspace gray -scale 256x256 \( +clone -fill black -colorize 100 -fill white \
+  -draw 'circle 128,128 128,8' \) -alpha off -compose copy-opacity -composite "PNG32:$W/etching.png"
+entry "$A" Etching etching
+magick -size 200x120 xc:'#263238' -fill '#eceff1' -draw 'rectangle 120,0 199,119' "$W/halves.png"
+entry "$A" Halves halves
 
 echo "On its own (a theme-set hook):"
 omarchy-theme-set-icons >/dev/null 2>&1
@@ -93,7 +114,30 @@ ok "the icon carries the image, and renders" 'grep -q "data:image/png;base64," "
 ok "the shell is told: icons.revision moved" '[[ -s $C/icons.revision ]]'
 ok "an icon the set draws is left to the set" '! grep -q omarchy-icons-recolor "$I/youtube.svg"'
 ok "apps the launcher hides are left alone" '[[ ! -e $I/hidden.svg && ! -e $I/nodisplay.svg && ! -e $I/cmake-gui.svg && ! -e $I/gnome.svg ]]'
-ok "a black logo is read light on a dark theme" '(( $(dominant "$I/inky.svg") > 60 ))'
+ok "a logo is drawn flat in the set's main color, whatever its own (a black one too)" \
+  'near "$I/inky.svg" 170,200 "$(palette "$tokyo" icon_main)" 40'
+ok "of two details inside it, the lighter takes icon_paper and the darker icon_contrast" \
+  'near "$I/doc.svg" 255,221 "$(palette "$tokyo" icon_paper)" 30 && near "$I/doc.svg" 255,188 "$(palette "$tokyo" icon_contrast)" 30'
+ok "a lone detail takes icon_contrast where icon_paper barely reads on the main color" \
+  'near "$I/mail.svg" 256,256 "$(palette "$tokyo" icon_contrast)" 30'
+ok "a small detail, like a pair of eyes, is kept" \
+  'near "$I/critter.svg" 205,223 "$(palette "$tokyo" icon_contrast)" 30'
+ok "an engraving keeps its shading, in the theme's colors" \
+  'rsvg-convert -w 512 -h 512 "$I/etching.svg" -o "$T/e.png" &&
+    magick "$T/e.png" -crop 100x100+206+206 -alpha off -colorspace gray -format "%[fx:standard_deviation]" info: |
+    awk "{ exit !(\$1 > 0.08) }"'
+tint=$(awk -v a="$(palette "$tokyo" icon_main)" -v b="$(palette "$tokyo" icon_paper)" 'function h(s, i) { return index("0123456789abcdef", tolower(substr(s, i, 1))) - 1 }
+  function c(s, i) { return 16 * h(s, i) + h(s, i + 1) }
+  BEGIN { printf "#%02x%02x%02x\n", (c(a, 2) + c(b, 2)) / 2 + 0.5, (c(a, 4) + c(b, 4)) / 2 + 0.5, (c(a, 6) + c(b, 6)) / 2 + 0.5 }')
+ok "a part on the outline takes the color halfway between the main color and the paper" \
+  'near "$I/halves.svg" 400,256 "$tint" 25'
+ok "the set's hard shadow sits under it, where the set draws one" \
+  'near "$I/mail.svg" 256,463 "$(palette "$tokyo" icon_shadow)" 30'
+printf 'arcade\n' >"$C/icons.name"
+omarchy-icons-recolor
+ok "and not under a set that draws none (arcade)" '(( $(alpha_at "$I/mail.svg" 256,463) == 0 ))'
+rm -f "$C/icons.name"
+omarchy-icons-recolor
 key="path-$(printf '%s' "$A/old-webapp.png" | md5sum | cut -c1-32)"
 ok "an icon given as a file path is recolored under path-<md5 of the path>" \
   '[[ -f $I/$key.svg && -L $L/$key.svg ]] && grep -q "recolored from $A/old-webapp.png" "$I/$key.svg"'
@@ -149,7 +193,9 @@ cp "$OMARCHY_PATH/themes/catppuccin-latte/colors.toml" "$C/theme/"
 omarchy-theme-set-icons >/dev/null 2>&1
 omarchy-icons-recolor
 ok "a theme switch recolors in the new theme's colors" '[[ -f $I/mail.svg && $(digest "$I/mail.svg") != "$before" ]]'
-ok "a black logo stays dark on a light theme" '(( $(dominant "$I/inky.svg") < 120 ))'
+ok "and in the new theme's main color" 'near "$I/inky.svg" 170,200 "$(palette "$latte" icon_main)" 40'
+ok "a lone detail takes icon_paper where it reads on the main color" \
+  'near "$I/mail.svg" 256,256 "$(palette "$latte" icon_paper)" 30'
 
 echo "Edge cases:"
 # An entry saved with CRLF line endings, and one whose icon "name" climbs out of
@@ -163,10 +209,11 @@ ok "an entry saved with CRLF line endings is still read" '[[ -f $I/crlf.svg ]]'
 ok "an icon name with a slash writes nothing outside the icons dir" \
   '[[ ! -e /tmp/$escape.svg ]] && [[ -z $(find "$T" -name "$escape.svg") ]]'
 rm -f "$A/Crlf.desktop" "$A/Escape.desktop" "/tmp/$escape.svg"
-# A dark theme whose background is written another way than #rrggbb.
+# A theme whose background is written another way than #rrggbb.
 sed 's/^background = .*/background = "rgb(26,27,38)"/' "$OMARCHY_PATH/themes/tokyo-night/colors.toml" >"$C/theme/colors.toml"
 omarchy-icons-recolor
-ok "a dark theme is read as dark whatever form its background takes" '(( $(dominant "$I/inky.svg") > 60 ))'
+ok "a theme whose colors are written as rgb() still gives the set's colors" \
+  'near "$I/inky.svg" 170,200 "$(palette "$C/theme/colors.toml" icon_main)" 40'
 # A run that has to wait for a theme switch recolors for the theme it lands on.
 cp "$OMARCHY_PATH/themes/tokyo-night/colors.toml" "$C/theme/"
 omarchy-icons-recolor
@@ -178,7 +225,8 @@ runner=$!
 sleep 0.5
 cp "$OMARCHY_PATH/themes/catppuccin-latte/colors.toml" "$C/theme/"
 wait "$holder" "$runner"
-ok "a run waiting on a theme switch recolors in the colors the switch left" '(( $(dominant "$I/inky.svg") < 120 ))'
+ok "a run waiting on a theme switch recolors in the colors the switch left" \
+  'near "$I/inky.svg" 170,200 "$(palette "$latte" icon_main)" 40'
 
 echo "Inside omarchy-theme-set-icons (the change proposed to Omarchy):"
 mkdir -p "$T/patched"

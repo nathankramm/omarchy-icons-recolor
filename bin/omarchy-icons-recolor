@@ -9,12 +9,11 @@
 # recolors that icon, the one the launcher already shows, in the theme's icon
 # colors, so it sits with the set's drawings and changes with every theme.
 #
-# Each pixel's brightness picks its color from a ramp of three icon roles: the
-# contrast color for the darkest (the shadow in a dark theme, the foreground in
-# a light one), the main color for the middle, the paper for the lightest. A
-# logo with nothing light in it (a black glyph) is read the other way round, so
-# it doesn't vanish into a dark theme's background, and a light one is in a
-# light theme. The recolored icon is fitted to the size the set draws at.
+# It is drawn the way the set draws logos: flat, in the set's colors, with the
+# set's hard shadow where the set has one. The logo's tones are read from its
+# lightness; the one covering most of it takes the main gradient, and the rest
+# are laid on in the paper, or halfway to it on the outline, or cut out (see
+# recolor). The recolored icon is fitted to the size the set draws at.
 #
 # With an out dir, as omarchy-theme-set-icons calls it, <icon name>.svg goes
 # there for every icon a visible launcher entry names that the set doesn't
@@ -58,9 +57,22 @@ done < <({
 } | omarchy-theme-icon-palette)
 [[ -n ${role[icon_main]:-} && -n ${role[icon_paper]:-} && -n ${role[icon_contrast]:-} ]] || exit 0
 
-# Light or dark as every theme consumer reads it: the theme's `mode`, a
-# light.mode file, or its background.
-[[ $(omarchy-theme-color --file "$THEME/colors.toml" mode 2>/dev/null) == light ]] && dark_theme=0 || dark_theme=1
+: "${role[icon_main_end]:=${role[icon_main]}}" "${role[icon_shadow]:=${role[icon_contrast]}}"
+role[icon_tint]=$(awk -v a="${role[icon_main]}" -v b="${role[icon_paper]}" 'function h(s, i) { return index("0123456789abcdef", tolower(substr(s, i, 1))) - 1 }
+  function c(s, i) { return 16 * h(s, i) + h(s, i + 1) }
+  BEGIN { printf "#%02x%02x%02x\n", (c(a, 2) + c(b, 2)) / 2 + 0.5, (c(a, 4) + c(b, 4)) / 2 + 0.5, (c(a, 6) + c(b, 6)) / 2 + 0.5 }')
+# How well a color reads on the main color: their WCAG contrast ratio.
+contrast() {
+  awk -v a="$1" -v b="$2" 'function h(s, i) { return index("0123456789abcdef", tolower(substr(s, i, 1))) - 1 }
+    function lin(s, i, v) { v = (16 * h(s, i) + h(s, i + 1)) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ^ 2.4 }
+    function lum(s) { return 0.2126 * lin(s, 2) + 0.7152 * lin(s, 4) + 0.0722 * lin(s, 6) }
+    BEGIN { x = lum(a); y = lum(b); if (x < y) { t = x; x = y; y = t }; printf "%.2f\n", (x + 0.05) / (y + 0.05) }'
+}
+
+# Whether the set draws its logos with a hard shadow, as papercraft does and
+# arcade doesn't: its own stand-in says.
+set_shadow=0
+grep -qs 'icon_shadow' "$USER_SET/application-x-executable.svg.tpl" "$BUILT_IN_SET/application-x-executable.svg.tpl" && set_shadow=1
 
 # The launcher's apps, as the shell lists them: the first entry of a desktop
 # id wins, and what it hides (NoDisplay, Hidden, another desktop's entry, or
@@ -103,7 +115,7 @@ visible_icons() {
 # largest PNG ahead of the rest, then /usr/share/pixmaps. The set's own
 # drawings, linked in among the user's icons, are left out.
 STAND_IN=application-x-executable
-RECOLOR_VERSION=4
+RECOLOR_VERSION=7
 declare -A icon_file=()
 icon_bases=()
 # An XML comment can't hold "--".
@@ -157,11 +169,102 @@ index_icons() {
   ')
 }
 
+# Reads 128x128 gray bytes then 128x128 alpha bytes, one number a line, and prints
+# where the logo's tones divide (as -level ranges), which tone is the body,
+# darkest first, and how much of the logo is flat (not edge or texture):
+# "<cut> ... | body|detail ... | <share>". A cut goes only at a real gap in the
+# lightness of the opaque pixels: a valley under a sixth of the lower peak
+# beside it, with 0.6% of the logo on each side (a pair of eyes), so a gradient
+# stays one tone
+# (its dips measure a third and more; the gaps between real tones a tenth).
+tone_awk() {
+  cat <<'AWK'
+{ v[NR] = $1 }
+END {
+  n = 128 * 128
+  for (i = 1; i <= n; i++) if (v[n + i] >= 128) { h[v[i]]++; N++ }
+  if (N == 0) { print "| body|0"; exit }
+  # The peaks are found among flat pixels only: an anti-aliased edge between
+  # two tones passes through every lightness between them and would fill the
+  # gap that tells them apart (dark lines on a light page bridging to a tile).
+  for (i = 1; i <= n; i++) {
+    if (v[n + i] < 128) continue
+    x = (i - 1) % 128; y = int((i - 1) / 128); flat = 1
+    if (x > 0 && (v[n + i - 1] < 128 || (v[i] - v[i - 1]) ^ 2 > 100)) flat = 0
+    if (x < 127 && (v[n + i + 1] < 128 || (v[i] - v[i + 1]) ^ 2 > 100)) flat = 0
+    if (y > 0 && (v[n + i - 128] < 128 || (v[i] - v[i - 128]) ^ 2 > 100)) flat = 0
+    if (y < 127 && (v[n + i + 128] < 128 || (v[i] - v[i + 128]) ^ 2 > 100)) flat = 0
+    if (flat) { hf[v[i]]++; Nf++ }
+  }
+  if (Nf < 0.05 * N) for (x = 0; x < 256; x++) hf[x] = h[x]
+  for (x = 0; x < 256; x++) { t = 0; for (d = -4; d <= 4; d++) if (x + d >= 0 && x + d < 256) t += hf[x + d]; sm[x] = t / 9 }
+  for (x = 0; x < 256; x++) cum[x] = (x ? cum[x - 1] : 0) + h[x]
+  # The tones are the peaks of the lightness. Two peaks with only a shallow
+  # dip between them (deeper than a sixth of the lower one) are one tone, as a
+  # gradient's are; a tone with under 0.6% of the logo (stray edge pixels) joins
+  # its neighbors; and the three biggest tones are kept. They divide at the
+  # lowest point between them.
+  np = 0
+  for (x = 0; x < 256; x++) if (sm[x] > 0 && (x == 0 || sm[x] >= sm[x - 1]) && (x == 255 || sm[x] > sm[x + 1])) pk[++np] = x
+  while (np > 1) {
+    worst = 0; wr = -1
+    for (i = 1; i < np; i++) {
+      lo = 1e9; for (x = pk[i]; x <= pk[i + 1]; x++) if (sm[x] < lo) lo = sm[x]
+      r = lo / (sm[pk[i]] < sm[pk[i + 1]] ? sm[pk[i]] : sm[pk[i + 1]])
+      if (r > wr) { wr = r; worst = i }
+    }
+    if (wr <= 1 / 6) break
+    drop = sm[pk[worst]] >= sm[pk[worst + 1]] ? worst + 1 : worst
+    for (i = drop; i < np; i++) pk[i] = pk[i + 1]
+    np--
+  }
+  while (1) {
+    ncut = np - 1
+    for (i = 1; i <= ncut; i++) { lo = 1e9; for (x = pk[i]; x <= pk[i + 1]; x++) if (sm[x] < lo) { lo = sm[x]; cuts[i] = x } }
+    small = 0; least = N
+    prev = 0
+    for (i = 1; i <= np; i++) {
+      hi = i <= ncut ? cuts[i] : 255
+      mass[i] = cum[hi] - (prev ? cum[prev - 1] : 0); prev = hi + 1
+      if (mass[i] < least) { least = mass[i]; small = i }
+    }
+    if (np <= 1 || (np <= 3 && least >= 0.006 * N)) break
+    for (i = small; i < np; i++) pk[i] = pk[i + 1]
+    np--
+  }
+  prev = 0
+  for (i = 1; i <= ncut + 1; i++) {
+    hi = i <= ncut ? cuts[i] : 255
+    mass[i] = cum[hi] - (prev ? cum[prev - 1] : 0)
+    prev = hi + 1
+  }
+  body = 1; for (i = 2; i <= ncut + 1; i++) if (mass[i] > mass[body]) body = i
+  # each tone's center
+  prev = 0
+  for (i = 1; i <= ncut + 1; i++) {
+    hi = i <= ncut ? cuts[i] : 255; sw = 0; sv = 0
+    for (x = prev; x <= hi; x++) { sw += h[x]; sv += h[x] * x }
+    ctr[i] = sw ? sv / sw : 0; prev = hi + 1
+  }
+  # each step between two tones runs across the middle of the gap between
+  # their centers, wide enough to keep the logo's own anti-aliased edges
+  # smooth, narrow enough that shading within a tone doesn't show
+  out = ""
+  for (i = 1; i <= ncut; i++) { d = ctr[i + 1] - ctr[i]; a = ctr[i] + 0.3 * d; b = ctr[i + 1] - 0.3 * d
+    if (b - a < 4) { a = cuts[i] - 2; b = cuts[i] + 2 }
+    out = out sprintf("%.1f%%,%.1f%% ", a / 2.55, b / 2.55) }
+  out = out "|"
+  for (i = 1; i <= ncut + 1; i++) out = out " " (i == body ? "body" : "detail")
+  printf "%s|%.3f\n", out, Nf / N
+}
+AWK
+}
+
 recolor() {
-  local name=$1 src=$2 out=$3 work flip light dark stamp
+  local name=$1 src=$2 out=$3 work stamp
   # The same icon in the same colors comes out the same: reuse the last one.
   stamp=$(printf '%s|' "$RECOLOR_VERSION" "$src" "$(stat -Lc '%s %Y' "$src" 2>/dev/null)" \
-    "${role[icon_contrast]}" "${role[icon_main]}" "${role[icon_paper]}" "$dark_theme" | md5sum | cut -c1-16)
+    "${role[icon_contrast]}" "${role[icon_main]}" "${role[icon_main_end]}" "${role[icon_paper]}" "${role[icon_shadow]}" "$set_shadow" | md5sum | cut -c1-16)
   if grep -qs "stamp $stamp -->" "$ICONS/$name.svg"; then
     cp "$ICONS/$name.svg" "$out/$name.svg"
     return 0
@@ -204,19 +307,79 @@ recolor() {
   fi
   magick "$work/source.png" -background none -resize 512x512 -trim +repage -resize 403x403 \
     -gravity center -extent 512x512 "PNG32:$work/icon.png" 2>/dev/null || { rm -rf "$work"; return 0; }
-  read -r light dark < <(magick "$work/icon.png" -alpha on \
-    \( +clone -alpha extract -threshold 50% \) \
-    \( -clone 0 -alpha off -colorspace gray -threshold 60% -clone 1 -compose multiply -composite \) \
-    \( -clone 0 -alpha off -colorspace gray -negate -threshold 60% -clone 1 -compose multiply -composite \) \
-    -delete 0 -format '%[fx:mean] ' info: | awk '{ printf "%d %d\n", ($1 > 0 ? 1000 * $2 / $1 : 0), ($1 > 0 ? 1000 * $3 / $1 : 0) }')
-  flip=""
-  if (( dark_theme && light < 20 )) || (( !dark_theme && dark < 20 )); then
-    flip="-negate"
+  # The set's way of drawing a logo: flat, in its colors. Its tones are read
+  # from the lightness of its opaque pixels, up to three, a gradient counting
+  # as one (two tones meet at a real gap in the lightness, not partway along a
+  # ramp). The tone covering most of the logo is its body, in the set's main
+  # gradient. A part on the logo's outline (Slack's pieces) takes the color
+  # halfway between the main color and the paper, which shows on a light
+  # background and a dark one. Inside the logo its light and dark keep their
+  # order: of two details the lighter takes icon_paper, as the set's cut-outs
+  # do, and the darker icon_contrast; a lone detail takes icon_paper where that
+  # reads on the main color (a contrast of 3, as for large text), else whichever
+  # of the two reads better.
+  local tones c k flat cuts=() kinds=() details=() i lo hi pick paper_reads contrast_reads
+  tones=$(magick "$work/icon.png" -resize 128x128 \( -clone 0 -alpha off -colorspace gray \) \
+    \( -clone 0 -alpha extract \) -delete 0 -append -depth 8 gray:- 2>/dev/null |
+    od -An -v -tu1 -w1 | awk -f <(tone_awk)) || { rm -rf "$work"; return 0; }
+  IFS='|' read -r c k flat <<<"$tones"
+  read -r -a cuts <<<"$c"
+  read -r -a kinds <<<"$k"
+  magick "$work/icon.png" -strip -alpha off -colorspace gray "$work/gray.png"
+  # The set's drawings are opaque: a half-clear part of the logo counts as
+  # solid, while its edges keep their anti-aliasing.
+  magick "$work/icon.png" -strip -alpha extract \( +clone -morphology Erode Disk:2 -level 0,50% \) \
+    -compose lighten -composite "$work/alpha.png"
+  # A drawing that is all texture (an engraving, a photo) has few flat parts:
+  # its tones are everywhere and so are its edges (an engraved lion is under a
+  # third flat, a logo well over half). It keeps its shading, from
+  # icon_contrast through the main color to icon_paper.
+  if awk -v f="${flat:-1}" 'BEGIN { exit !(f < 0.4) }'; then
+    magick -size 1x154 "gradient:${role[icon_contrast]}-${role[icon_main]}" \
+      -size 1x102 "gradient:${role[icon_main]}-${role[icon_paper]}" -append "$work/ramp.png"
+    magick "$work/gray.png" "$work/ramp.png" -clut "$work/alpha.png" -alpha off -compose copy-opacity -composite \
+      "PNG32:$work/logo.png"
+  else
+    magick -size 512x512 xc: -sparse-color barycentric "0,0 ${role[icon_main]} 511,511 ${role[icon_main_end]}" \
+      "$work/alpha.png" -alpha off -compose copy-opacity -composite "PNG32:$work/logo.png"
+    # The logo's outline, to tell a part on it from one inside it (measured at
+    # half size, which is plenty and much quicker).
+    magick "$work/alpha.png" -resize 50% -threshold 50% \( +clone -morphology Erode Disk:2 \) \
+      -compose difference -composite "$work/band.png"
+    for i in "${!kinds[@]}"; do [[ ${kinds[$i]} == body ]] || details+=("$i"); done
+    paper_reads=$(contrast "${role[icon_paper]}" "${role[icon_main]}")
+    contrast_reads=$(contrast "${role[icon_contrast]}" "${role[icon_main]}")
+    for i in "${details[@]}"; do
+      # This tone's pixels: above the cut below it and below the cut above it,
+      # with a soft step either side so the edges stay smooth.
+      lo=() hi=()
+      (( i > 0 )) && lo=(\( "$work/gray.png" -level "${cuts[i-1]}" \))
+      (( i < ${#kinds[@]} - 1 )) && hi=(\( "$work/gray.png" -level "${cuts[i]}" -negate \))
+      magick "$work/alpha.png" "${lo[@]}" "${hi[@]}" -compose multiply -flatten "$work/mask.png"
+      magick "$work/mask.png" -resize 50% -threshold 50% \( +clone -morphology Erode Disk:2 \) \
+        -compose difference -composite "$work/edge.png"
+      if magick \( "$work/edge.png" "$work/band.png" -compose multiply -composite \) "$work/edge.png" \
+        -format '%[fx:mean] ' info: | awk '{ exit !($2 > 0 && $1 / $2 >= 0.15) }'; then
+        pick=icon_tint
+      elif (( ${#details[@]} == 2 )); then
+        # tones run darkest first
+        [[ $i == "${details[0]}" ]] && pick=icon_contrast || pick=icon_paper
+      elif awk -v p="$paper_reads" -v c="$contrast_reads" 'BEGIN { exit !(p >= 3 || p >= c) }'; then
+        pick=icon_paper
+      else
+        pick=icon_contrast
+      fi
+      magick -size 512x512 "xc:${role[$pick]}" "$work/mask.png" -alpha off -compose copy-opacity -composite \
+        "$work/logo.png" +swap -compose over -composite "PNG32:$work/logo.png"
+    done
   fi
-  magick -size 1x154 "gradient:${role[icon_contrast]}-${role[icon_main]}" \
-    -size 1x102 "gradient:${role[icon_main]}-${role[icon_paper]}" -append "$work/ramp.png"
-  magick "$work/icon.png" \( +clone -alpha off -colorspace gray $flip "$work/ramp.png" -clut \) \
-    +swap -compose copy-opacity -composite -strip "PNG32:$work/recolored.png" 2>/dev/null || { rm -rf "$work"; return 0; }
+  # The set's hard shadow, where the set draws one: the logo's silhouette, a
+  # little lower, in icon_shadow.
+  if (( set_shadow )); then
+    magick -size 512x512 "xc:${role[icon_shadow]}" \( "$work/alpha.png" -background black -splice 0x10 -crop 512x512+0+0 +repage \) \
+      -alpha off -compose copy-opacity -composite "$work/logo.png" -compose over -composite "PNG32:$work/logo.png"
+  fi
+  magick "$work/logo.png" -strip "PNG32:$work/recolored.png" 2>/dev/null || { rm -rf "$work"; return 0; }
   {
     printf '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="512" height="512" viewBox="0 0 512 512">\n'
     printf '  <!-- omarchy-icons-recolor: %s, recolored from %s | stamp %s -->\n' \

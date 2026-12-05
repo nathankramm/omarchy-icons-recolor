@@ -15,12 +15,25 @@ The first four icons are the set's own drawings; the other eight are web apps.*
 
 ## How it works
 
-It takes the icon the launcher already shows for each app and maps every
-pixel's lightness onto three of the theme's icon colors: the contrast color for
-the darkest parts, the main color for the middle, the paper for the lightest. A
-logo with nothing light in it, like a black glyph, is read the other way round,
-so it doesn't disappear into a dark theme's background (and a light one into a
-light theme's). The result is fitted to the size the icon set draws at.
+It takes the icon the launcher already shows for each app and draws it the way
+the icon set draws logos: flat, in the set's colors. The logo's tones are read
+from its lightness, up to three, a gradient counting as one.
+
+- The tone that covers most of the logo is its body, in the set's main gradient
+  (`icon_main` to `icon_main_end`), whatever its own color.
+- A part on the logo's outline (Slack's pieces, Proxmox's second X) takes the
+  color halfway between the main color and the paper.
+- Inside the logo, light and dark keep their order: of two details (a page and
+  the lines on it) the lighter takes `icon_paper`, as the set's cut-outs do, and
+  the darker `icon_contrast`. A lone detail takes `icon_paper` where that reads
+  on the main color (a contrast of 3, as for large text), else whichever of the
+  two reads better, which on most dark themes is the dark one.
+- A drawing that is all texture, like an engraving, keeps its shading, from
+  `icon_contrast` through the main color to `icon_paper`.
+
+Under a set that gives its drawings a hard shadow (papercraft) the logo gets the
+same one; under one that doesn't (arcade), none. The result is fitted to the
+size the icon set draws at.
 
 A plain square backdrop behind a logo, like a favicon's or an iOS icon's, is
 taken away, the way the set draws logos without one. A backdrop that isn't
@@ -37,10 +50,6 @@ ones installed later:
 Apps the launcher hides are left alone, and so is any icon the icon set draws.
 A set that draws nothing, like `original`, means every app keeps its own icon.
 
-Recolored icons are flat. The papercraft set gives its drawings a hard drop
-shadow and the arcade set doesn't, so a shadow would suit one set and not the
-other.
-
 ## Proposed for Omarchy
 
 Proposed in [omacom/omarchy#20714](https://github.com/omacom/omarchy/pull/20714).
@@ -56,7 +65,7 @@ Proposed in [omacom/omarchy#20714](https://github.com/omacom/omarchy/pull/20714)
    installed or removed between theme switches), the shell runs the command
    once things settle, so a new app is recolored as it appears.
 
-It applies to Omarchy's `quattro` branch at commit `aad0bdf3`, and Omarchy's
+It applies to Omarchy's `quattro` branch at commit `28984239`, and Omarchy's
 own CLI tests pass with it. It adds no packages: ImageMagick is already in
 Omarchy, and `rsvg-convert` is already used by `omarchy-icons-preview`.
 
@@ -67,7 +76,7 @@ Needs Omarchy 4 (icon sets arrived with it; Omarchy 3 has none to match).
 ```bash
 git clone https://github.com/nathankramm/omarchy-icons-recolor ~/Projects/omarchy-icons-recolor
 cd ~/Projects/omarchy-icons-recolor
-tests/test.sh                                   # in a throwaway home; expect 32 passed
+tests/test.sh                                   # in a throwaway home; expect 40 passed
 ln -sfn "$PWD/bin/omarchy-icons-recolor" ~/.local/bin/omarchy-icons-recolor
 omarchy-icons-recolor                           # recolor now
 ```
